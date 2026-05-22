@@ -1,0 +1,569 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Shooter Game</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+
+        .game-container {
+            position: relative;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 20px;
+        }
+
+        #gameCanvas {
+            border: 3px solid #4ecca3;
+            border-radius: 10px;
+            box-shadow: 0 0 30px rgba(78, 204, 163, 0.5);
+            background: #0a0a1a;
+        }
+
+        .ui-panel {
+            display: flex;
+            gap: 30px;
+            color: #4ecca3;
+            font-size: 20px;
+            font-weight: bold;
+        }
+
+        .ui-item {
+            background: rgba(78, 204, 163, 0.1);
+            padding: 10px 20px;
+            border-radius: 8px;
+            border: 2px solid #4ecca3;
+        }
+
+        #startBtn, #restartBtn {
+            padding: 15px 40px;
+            font-size: 18px;
+            font-weight: bold;
+            background: #4ecca3;
+            color: #1a1a2e;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        #startBtn:hover, #restartBtn:hover {
+            background: #45b393;
+            transform: scale(1.05);
+        }
+
+        #restartBtn {
+            display: none;
+        }
+
+        .game-over {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 0, 0, 0.9);
+            padding: 40px;
+            border-radius: 15px;
+            border: 3px solid #e74c3c;
+            text-align: center;
+            color: #e74c3c;
+            display: none;
+            z-index: 10;
+        }
+
+        .game-over h2 {
+            font-size: 36px;
+            margin-bottom: 20px;
+        }
+
+        .game-over p {
+            color: #4ecca3;
+            font-size: 24px;
+            margin-bottom: 30px;
+        }
+
+        .controls-info {
+            color: #888;
+            font-size: 14px;
+            text-align: center;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <div class="ui-panel">
+            <div class="ui-item">Score: <span id="score">0</span></div>
+            <div class="ui-item">Lives: <span id="lives">3</span></div>
+            <div class="ui-item">Level: <span id="level">1</span></div>
+        </div>
+        
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        
+        <div class="controls-info">
+            ← → Arrow Keys or A/D to Move | SPACE to Shoot
+        </div>
+
+        <button id="startBtn">START GAME</button>
+        <button id="restartBtn">PLAY AGAIN</button>
+
+        <div class="game-over" id="gameOver">
+            <h2>GAME OVER</h2>
+            <p>Final Score: <span id="finalScore">0</span></p>
+            <button id="restartBtn2">PLAY AGAIN</button>
+        </div>
+    </div>
+
+    <script>
+        // Game Constants
+        const CANVAS_WIDTH = 800;
+        const CANVAS_HEIGHT = 600;
+        const PLAYER_WIDTH = 50;
+        const PLAYER_HEIGHT = 40;
+        const PLAYER_SPEED = 7;
+        const BULLET_SPEED = 10;
+        const STAR_BASE_SPEED = 2;
+        const STAR_SPAWN_RATE = 1500;
+
+        // Game State
+        let canvas, ctx;
+        let gameRunning = false;
+        let score = 0;
+        let lives = 3;
+        let level = 1;
+        let player = null;
+        let bullets = [];
+        let stars = [];
+        let particles = [];
+        let lastStarSpawn = 0;
+        let animationId = null;
+
+        // Player object
+        class Player {
+            constructor() {
+                this.width = PLAYER_WIDTH;
+                this.height = PLAYER_HEIGHT;
+                this.x = CANVAS_WIDTH / 2 - this.width / 2;
+                this.y = CANVAS_HEIGHT - this.height - 20;
+                this.speed = PLAYER_SPEED;
+                this.color = '#4ecca3';
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                
+                // Draw spaceship body
+                ctx.beginPath();
+                ctx.moveTo(this.x + this.width / 2, this.y);
+                ctx.lineTo(this.x + this.width, this.y + this.height);
+                ctx.lineTo(this.x + this.width / 2, this.y + this.height - 10);
+                ctx.lineTo(this.x, this.y + this.height);
+                ctx.closePath();
+                ctx.fill();
+
+                // Draw cockpit
+                ctx.fillStyle = '#87ceeb';
+                ctx.beginPath();
+                ctx.arc(this.x + this.width / 2, this.y + this.height / 2, 8, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Engine glow
+                ctx.fillStyle = '#ff6b35';
+                ctx.beginPath();
+                ctx.moveTo(this.x + this.width / 2 - 5, this.y + this.height - 5);
+                ctx.lineTo(this.x + this.width / 2 + 5, this.y + this.height - 5);
+                ctx.lineTo(this.x + this.width / 2, this.y + this.height + 15);
+                ctx.closePath();
+                ctx.fill();
+            }
+
+            move(direction) {
+                if (direction === 'left' && this.x > 0) {
+                    this.x -= this.speed;
+                }
+                if (direction === 'right' && this.x + this.width < CANVAS_WIDTH) {
+                    this.x += this.speed;
+                }
+            }
+
+            shoot() {
+                const bullet = new Bullet(
+                    this.x + this.width / 2,
+                    this.y
+                );
+                bullets.push(bullet);
+            }
+        }
+
+        // Bullet class
+        class Bullet {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 4;
+                this.speed = BULLET_SPEED;
+                this.color = '#ffff00';
+            }
+
+            update() {
+                this.y -= this.speed;
+            }
+
+            draw() {
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Glow effect
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 10;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+
+            isOffScreen() {
+                return this.y < 0;
+            }
+        }
+
+        // Star class
+        class Star {
+            constructor() {
+                this.size = Math.random() * 20 + 20;
+                this.x = Math.random() * (CANVAS_WIDTH - this.size);
+                this.y = -this.size;
+                this.speed = STAR_BASE_SPEED + Math.random() * 2 + (level - 1) * 0.5;
+                this.rotation = Math.random() * Math.PI * 2;
+                this.rotationSpeed = (Math.random() - 0.5) * 0.1;
+                this.points = 5;
+                this.innerRadius = this.size / 2;
+                this.outerRadius = this.size;
+                this.color = `hsl(${Math.random() * 60 + 40}, 100%, 50%)`;
+            }
+
+            update() {
+                this.y += this.speed;
+                this.rotation += this.rotationSpeed;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.translate(this.x + this.size / 2, this.y + this.size / 2);
+                ctx.rotate(this.rotation);
+                ctx.fillStyle = this.color;
+
+                // Draw star shape
+                ctx.beginPath();
+                for (let i = 0; i < this.points * 2; i++) {
+                    const radius = i % 2 === 0 ? this.outerRadius : this.innerRadius;
+                    const angle = (Math.PI * i) / this.points;
+                    const x = Math.cos(angle) * radius;
+                    const y = Math.sin(angle) * radius;
+                    if (i === 0) {
+                        ctx.moveTo(x, y);
+                    } else {
+                        ctx.lineTo(x, y);
+                    }
+                }
+                ctx.closePath();
+                ctx.fill();
+
+                // Glow effect
+                ctx.shadowColor = this.color;
+                ctx.shadowBlur = 15;
+                ctx.fill();
+                ctx.shadowBlur = 0;
+
+                ctx.restore();
+            }
+
+            isOffScreen() {
+                return this.y > CANVAS_HEIGHT;
+            }
+
+            collidesWith(bullet) {
+                const dx = bullet.x - (this.x + this.size / 2);
+                const dy = bullet.y - (this.y + this.size / 2);
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                return distance < this.outerRadius + bullet.radius;
+            }
+
+            collidesWithPlayer(player) {
+                const playerCenterX = player.x + player.width / 2;
+                const playerCenterY = player.y + player.height / 2;
+                const starCenterX = this.x + this.size / 2;
+                const starCenterY = this.y + this.size / 2;
+
+                const dx = playerCenterX - starCenterX;
+                const dy = playerCenterY - starCenterY;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                return distance < (player.width / 2 + this.outerRadius);
+            }
+        }
+
+        // Particle class for explosions
+        class Particle {
+            constructor(x, y, color) {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * 8;
+                this.vy = (Math.random() - 0.5) * 8;
+                this.radius = Math.random() * 3 + 2;
+                this.color = color;
+                this.alpha = 1;
+                this.decay = Math.random() * 0.02 + 0.01;
+            }
+
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.vy += 0.1; // gravity
+                this.alpha -= this.decay;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            isDead() {
+                return this.alpha <= 0;
+            }
+        }
+
+        // Initialize game
+        function init() {
+            canvas = document.getElementById('gameCanvas');
+            ctx = canvas.getContext('2d');
+
+            document.getElementById('startBtn').addEventListener('click', startGame);
+            document.getElementById('restartBtn').addEventListener('click', startGame);
+            document.getElementById('restartBtn2').addEventListener('click', () => {
+                document.getElementById('gameOver').style.display = 'none';
+                startGame();
+            });
+
+            // Keyboard controls
+            const keys = {};
+            document.addEventListener('keydown', (e) => {
+                keys[e.code] = true;
+                if (e.code === 'Space' && gameRunning) {
+                    e.preventDefault();
+                    player.shoot();
+                }
+            });
+
+            document.addEventListener('keyup', (e) => {
+                keys[e.code] = false;
+            });
+
+            // Continuous movement
+            function handleInput() {
+                if (gameRunning && player) {
+                    if (keys['ArrowLeft'] || keys['KeyA']) {
+                        player.move('left');
+                    }
+                    if (keys['ArrowRight'] || keys['KeyD']) {
+                        player.move('right');
+                    }
+                }
+                requestAnimationFrame(handleInput);
+            }
+            handleInput();
+
+            // Draw initial screen
+            drawStartScreen();
+        }
+
+        function drawStartScreen() {
+            ctx.fillStyle = '#0a0a1a';
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            // Draw some decorative stars
+            for (let i = 0; i < 50; i++) {
+                const x = Math.random() * CANVAS_WIDTH;
+                const y = Math.random() * CANVAS_HEIGHT;
+                const size = Math.random() * 2 + 1;
+                ctx.fillStyle = `rgba(255, 255, 255, ${Math.random() * 0.5 + 0.3})`;
+                ctx.beginPath();
+                ctx.arc(x, y, size, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            ctx.fillStyle = '#4ecca3';
+            ctx.font = 'bold 48px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('STAR SHOOTER', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 - 50);
+
+            ctx.fillStyle = '#888';
+            ctx.font = '24px Arial';
+            ctx.fillText('Press START GAME to begin', CANVAS_WIDTH / 2, CANVAS_HEIGHT / 2 + 20);
+        }
+
+        function startGame() {
+            gameRunning = true;
+            score = 0;
+            lives = 3;
+            level = 1;
+            player = new Player();
+            bullets = [];
+            stars = [];
+            particles = [];
+            lastStarSpawn = Date.now();
+
+            document.getElementById('score').textContent = score;
+            document.getElementById('lives').textContent = lives;
+            document.getElementById('level').textContent = level;
+            document.getElementById('startBtn').style.display = 'none';
+            document.getElementById('restartBtn').style.display = 'none';
+            document.getElementById('gameOver').style.display = 'none';
+
+            if (animationId) {
+                cancelAnimationFrame(animationId);
+            }
+            gameLoop();
+        }
+
+        function spawnStar() {
+            const now = Date.now();
+            const spawnRate = Math.max(500, STAR_SPAWN_RATE - level * 100);
+            
+            if (now - lastStarSpawn > spawnRate) {
+                stars.push(new Star());
+                lastStarSpawn = now;
+            }
+        }
+
+        function createExplosion(x, y, color) {
+            for (let i = 0; i < 15; i++) {
+                particles.push(new Particle(x, y, color));
+            }
+        }
+
+        function checkCollisions() {
+            // Bullet-Star collisions
+            for (let i = bullets.length - 1; i >= 0; i--) {
+                for (let j = stars.length - 1; j >= 0; j--) {
+                    if (stars[j].collidesWith(bullets[i])) {
+                        createExplosion(
+                            stars[j].x + stars[j].size / 2,
+                            stars[j].y + stars[j].size / 2,
+                            stars[j].color
+                        );
+                        bullets.splice(i, 1);
+                        stars.splice(j, 1);
+                        score += 10;
+                        document.getElementById('score').textContent = score;
+
+                        // Level up every 100 points
+                        if (score % 100 === 0) {
+                            level++;
+                            document.getElementById('level').textContent = level;
+                        }
+                        break;
+                    }
+                }
+            }
+
+            // Star-Player collisions
+            for (let i = stars.length - 1; i >= 0; i--) {
+                if (stars[i].collidesWithPlayer(player)) {
+                    createExplosion(
+                        player.x + player.width / 2,
+                        player.y + player.height / 2,
+                        '#ff0000'
+                    );
+                    stars.splice(i, 1);
+                    lives--;
+                    document.getElementById('lives').textContent = lives;
+
+                    if (lives <= 0) {
+                        gameOver();
+                    }
+                    break;
+                }
+            }
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            document.getElementById('finalScore').textContent = score;
+            document.getElementById('gameOver').style.display = 'block';
+            document.getElementById('restartBtn2').style.display = 'block';
+        }
+
+        function update() {
+            if (!gameRunning) return;
+
+            // Update player
+            player.draw();
+
+            // Update bullets
+            bullets.forEach(bullet => bullet.update());
+            bullets = bullets.filter(bullet => !bullet.isOffScreen());
+            bullets.forEach(bullet => bullet.draw());
+
+            // Update stars
+            spawnStar();
+            stars.forEach(star => star.update());
+            stars = stars.filter(star => !star.isOffScreen());
+            stars.forEach(star => star.draw());
+
+            // Update particles
+            particles.forEach(particle => particle.update());
+            particles = particles.filter(particle => !particle.isDead());
+            particles.forEach(particle => particle.draw());
+
+            // Check collisions
+            checkCollisions();
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            // Clear canvas
+            ctx.fillStyle = '#0a0a1a';
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            // Draw background stars
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            for (let i = 0; i < 30; i++) {
+                const x = (Date.now() / 50 + i * 100) % CANVAS_WIDTH;
+                const y = (i * 37 + Date.now() / 100) % CANVAS_HEIGHT;
+                ctx.beginPath();
+                ctx.arc(x, y, 1, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            update();
+            animationId = requestAnimationFrame(gameLoop);
+        }
+
+        // Start the game when page loads
+        window.onload = init;
+    </script>
+</body>
+</html>
